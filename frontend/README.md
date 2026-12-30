@@ -28,4 +28,4 @@ Use the exact HTTPS Render URL; do not add a trailing slash. Vercel should use t
 
 The Flask service must allow the Vercel origin through CORS. The current backend permits all origins and supports `GET, POST, PATCH, DELETE, OPTIONS`, which covers the frontend requests.
 
-The app refreshes event and registration data every eight seconds. Registration and cancellation buttons lock while their request is in flight, and all API conflict responses (duplicate, full, or closed event) are shown to the user and followed by a refresh.
+The app refreshes event and registration data every eight seconds. Registration and cancellation buttons lock while their request is in flight, and all API conflict responses (duplicate, full, or closed event) are shown to the user and followed by a refresh. `VITE_DEMO_USER_ID` is optional and must be a real UUID; when it is empty or does not match `/api/users`, the first user returned by the backend is selected automatically.
