@@ -1,4 +1,6 @@
 import os
+import threading
+from collections import defaultdict
 
 from dotenv import load_dotenv
 from flask import Flask, jsonify, request
@@ -14,6 +16,11 @@ supabase: Client = create_client(
     os.environ["SUPABASE_URL"],
     os.environ["SUPABASE_PUBLISHABLE_KEY"],
 )
+
+# Serialize registration decisions per event. This keeps the existing API and
+# schema intact while preventing simultaneous requests handled by this Flask
+# process from both observing the same last available seat.
+registration_locks = defaultdict(threading.Lock)
 
 
 @app.after_request
@@ -179,50 +186,51 @@ def create_registration():
     if not user_id or not event_id:
         return error_response("user_id and event_id are required")
 
-    try:
-        event_result = (
-            supabase.table("events")
-            .select("*")
-            .eq("id", event_id)
-            .maybe_single()
-            .execute()
-        )
-        event = event_result.data
-        if not event:
-            return error_response("Event not found", 404)
-        if event.get("status") != "open":
-            return error_response("Registration is closed for this event", 409)
+    with registration_locks[event_id]:
+        try:
+            event_result = (
+                supabase.table("events")
+                .select("*")
+                .eq("id", event_id)
+                .maybe_single()
+                .execute()
+            )
+            event = event_result.data
+            if not event:
+                return error_response("Event not found", 404)
+            if event.get("status") != "open":
+                return error_response("Registration is closed for this event", 409)
 
-        existing = (
-            supabase.table("registrations")
-            .select("id")
-            .eq("user_id", user_id)
-            .eq("event_id", event_id)
-            .execute()
-            .data
-            or []
-        )
-        if existing:
-            return error_response("User is already registered for this event", 409)
+            existing = (
+                supabase.table("registrations")
+                .select("id")
+                .eq("user_id", user_id)
+                .eq("event_id", event_id)
+                .execute()
+                .data
+                or []
+            )
+            if existing:
+                return error_response("User is already registered for this event", 409)
 
-        count = (
-            supabase.table("registrations")
-            .select("id", count="exact")
-            .eq("event_id", event_id)
-            .execute()
-        ).count or 0
-        if count >= int(event.get("capacity") or 0):
-            return error_response("Event is full", 409)
+            count = (
+                supabase.table("registrations")
+                .select("id", count="exact")
+                .eq("event_id", event_id)
+                .execute()
+            ).count or 0
+            if count >= int(event.get("capacity") or 0):
+                return error_response("Event is full", 409)
 
-        created = (
-            supabase.table("registrations")
-            .insert({"user_id": user_id, "event_id": event_id})
-            .execute()
-            .data
-        )
-        return jsonify(created[0]), 201
-    except APIError as error:
-        return supabase_error_response(error)
+            created = (
+                supabase.table("registrations")
+                .insert({"user_id": user_id, "event_id": event_id})
+                .execute()
+                .data
+            )
+            return jsonify(created[0]), 201
+        except APIError as error:
+            return supabase_error_response(error)
 
 
 @app.get("/api/me/registrations")
